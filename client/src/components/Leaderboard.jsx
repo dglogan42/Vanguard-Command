@@ -17,7 +17,7 @@ export default function Leaderboard({ entries, loading }) {
               <span>
                 {i + 1}. {e.name}
               </span>
-              <b>{e.round} rounds</b>
+              <b>{e.round} rds{e.mission ? ` · ${e.mission}` : ""}</b>
             </div>
           ))}
         </div>

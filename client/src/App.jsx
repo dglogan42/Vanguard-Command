@@ -6,7 +6,18 @@ import CardHand from "./components/CardHand";
 import Log from "./components/Log";
 import Overlay from "./components/Overlay";
 import Leaderboard from "./components/Leaderboard";
-import { makeInitialUnits, CARD_POOL, MAX_ENERGY } from "./game/constants";
+import MissionSelect from "./components/MissionSelect";
+import {
+  CARD_POOL,
+  MAX_ENERGY,
+  MISSIONS,
+  makeUnits,
+  setObstacles,
+  loadLeaderboard,
+  saveLeaderboard,
+  loadProgress,
+  saveProgress,
+} from "./game/constants";
 import { reachableTiles, attackableEnemies, dealDamage, applyCardEffect, enemyAct } from "./game/engine";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -20,21 +31,23 @@ function drawHand() {
 }
 
 export default function App() {
+  const [screen, setScreen] = useState("briefing");
+  const [mission, setMission] = useState(MISSIONS[0]);
+  const [progress, setProgress] = useState(() => loadProgress());
   const [round, setRound] = useState(1);
   const [phase, setPhase] = useState("player");
-  const [units, setUnits] = useState(makeInitialUnits());
+  const [units, setUnits] = useState(() => makeUnits(MISSIONS[0]));
   const [selectedId, setSelectedId] = useState(null);
   const [reachable, setReachable] = useState([]);
   const [targetableEnemies, setTargetableEnemies] = useState([]);
   const [armedIdx, setArmedIdx] = useState(null);
   const [energy, setEnergy] = useState(MAX_ENERGY);
   const [hand, setHand] = useState(drawHand());
-  const [logEntries, setLogEntries] = useState([{ msg: "— ROUND 1: squad phase —", cls: "important" }]);
+  const [logEntries, setLogEntries] = useState([]);
   const [floats, setFloats] = useState({});
   const [gameOver, setGameOver] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [leaderboard, setLeaderboard] = useState([]);
-  const [lbLoading, setLbLoading] = useState(true);
+  const [leaderboard, setLeaderboard] = useState(() => loadLeaderboard());
   const [submitted, setSubmitted] = useState(false);
 
   const addLog = useCallback((msg, cls) => {
@@ -52,13 +65,32 @@ export default function App() {
     }, 850);
   }, []);
 
-  useEffect(() => {
-    fetch("/api/leaderboard")
-      .then((r) => r.json())
-      .then((data) => setLeaderboard(data))
-      .catch(() => {})
-      .finally(() => setLbLoading(false));
-  }, []);
+  function deploy(nextMission) {
+    setObstacles(nextMission.obstacles);
+    setMission(nextMission);
+    setRound(1);
+    setUnits(makeUnits(nextMission));
+    setPhase("player");
+    setSelectedId(null);
+    setReachable([]);
+    setTargetableEnemies([]);
+    setArmedIdx(null);
+    setEnergy(MAX_ENERGY);
+    setHand(drawHand());
+    setLogEntries([{ msg: `— ${nextMission.code}: ${nextMission.name} —`, cls: "important" }]);
+    setFloats({});
+    setGameOver(null);
+    setSubmitted(false);
+    setBusy(false);
+    setScreen("battle");
+  }
+
+  function abortToBriefing() {
+    if (busy) return;
+    setScreen("briefing");
+    setGameOver(null);
+    setBusy(false);
+  }
 
   function checkGameOver(unitList) {
     const playersAlive = unitList.some((u) => u.team === "player" && u.alive);
@@ -69,6 +101,15 @@ export default function App() {
     }
     if (!enemiesAlive) {
       setGameOver("win");
+      const idx = MISSIONS.findIndex((m) => m.id === mission.id);
+      setProgress((prev) => {
+        const unlocked = Math.max(prev.unlocked, idx + 2);
+        const best = { ...prev.best };
+        if (!best[mission.id] || round < best[mission.id]) best[mission.id] = round;
+        const next = { unlocked: Math.min(unlocked, MISSIONS.length), best };
+        saveProgress(next);
+        return next;
+      });
       return true;
     }
     return false;
@@ -218,35 +259,33 @@ export default function App() {
   }
 
   function restart() {
-    setRound(1);
-    setUnits(makeInitialUnits());
-    setPhase("player");
-    setSelectedId(null);
-    setReachable([]);
-    setTargetableEnemies([]);
-    setArmedIdx(null);
-    setEnergy(MAX_ENERGY);
-    setHand(drawHand());
-    setLogEntries([{ msg: "— ROUND 1: squad phase —", cls: "important" }]);
-    setFloats({});
-    setGameOver(null);
-    setSubmitted(false);
+    deploy(mission);
   }
 
-  async function submitScore(name, roundsTaken) {
-    try {
-      const res = await fetch("/api/leaderboard", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, round: roundsTaken }),
-      });
-      const data = await res.json();
-      setLeaderboard(data);
-      setSubmitted(true);
-    } catch {
-      setSubmitted(true);
-    }
+  function submitScore(name, roundsTaken) {
+    const next = saveLeaderboard([...leaderboard, { name, round: roundsTaken, mission: mission.name }]);
+    setLeaderboard(next);
+    setSubmitted(true);
   }
+
+  useEffect(() => {
+    window.androidBack = function () {
+      if (gameOver) {
+        setGameOver(null);
+        setScreen("briefing");
+        return true;
+      }
+      if (screen === "battle") {
+        if (busy) return true;
+        setScreen("briefing");
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      window.androidBack = null;
+    };
+  }, [screen, gameOver, busy]);
 
   const selectedUnit = units.find((u) => u.id === selectedId) || null;
   const armedCard = armedIdx !== null ? hand[armedIdx] : null;
@@ -255,12 +294,21 @@ export default function App() {
   let hint = "Select a squad member to move and attack, or play a tactical card.";
   if (gameOver) hint = "";
   else if (phase !== "player") hint = "Hostiles are moving...";
-  else if (armedCard) hint = `${armedCard.name} armed — click a valid ${armedCard.target} to apply it.`;
-  else if (selectedId) hint = "Click a highlighted tile to move, or a red-outlined hostile to fire.";
+  else if (armedCard) hint = `${armedCard.name} armed — tap a valid ${armedCard.target}.`;
+  else if (selectedId) hint = "Tap a highlighted tile to move, or a red-outlined hostile to fire.";
+
+  if (screen === "briefing") {
+    return (
+      <div className="wrap">
+        <MissionSelect missions={MISSIONS} unlocked={progress.unlocked} best={progress.best} onDeploy={deploy} />
+        <Leaderboard entries={leaderboard} loading={false} />
+      </div>
+    );
+  }
 
   return (
     <div className="wrap">
-      <Header round={round} phase={phase} enemiesLeft={enemiesLeft} />
+      <Header round={round} phase={phase} enemiesLeft={enemiesLeft} mission={mission} onAbort={abortToBriefing} />
       <div className="layout">
         <div className="board-panel">
           <Grid
@@ -285,11 +333,18 @@ export default function App() {
             </button>
           </div>
           <Log entries={logEntries} />
-          <Leaderboard entries={leaderboard} loading={lbLoading} />
         </div>
       </div>
 
-      <Overlay result={gameOver} round={round} onRestart={restart} onSubmitScore={submitScore} submitted={submitted} />
+      <Overlay
+        result={gameOver}
+        round={round}
+        mission={mission}
+        onRestart={restart}
+        onBriefing={abortToBriefing}
+        onSubmitScore={submitScore}
+        submitted={submitted}
+      />
     </div>
   );
 }

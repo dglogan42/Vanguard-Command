@@ -1,10 +1,10 @@
-export default function Header({ round, phase, enemiesLeft }) {
+export default function Header({ round, phase, enemiesLeft, mission, onAbort }) {
   return (
     <div className="hud-header">
       <div className="title-block">
-        <div className="eyebrow">SQUAD TACTICS // LIVE OPERATION</div>
+        <div className="eyebrow">{mission ? mission.code + " // " + mission.name : "LIVE OPERATION"}</div>
         <h1>
-          VANGUARD <span>PROTOCOL</span>
+          VANGUARD <span>COMMAND</span>
         </h1>
       </div>
       <div className="status-strip">
@@ -20,6 +20,11 @@ export default function Header({ round, phase, enemiesLeft }) {
           <b>{enemiesLeft}</b>
           <small>HOSTILES</small>
         </div>
+        {onAbort && (
+          <button className="btn abort" onClick={onAbort}>
+            ABORT
+          </button>
+        )}
       </div>
     </div>
   );

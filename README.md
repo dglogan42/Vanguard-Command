@@ -1,67 +1,74 @@
-# Vanguard Protocol
+# VANGUARD COMMAND
 
-A turn-based squad tactics game: grid movement + ranged combat (Mario + Rabbids), a
-card-based ability system you draw from each round (Marvel's Midnight Suns), and a
-small persistent squad with distinct roles (Girls' Frontline).
+Offline turn-based squad tactics for **Android sideload** and **PC browser**.
 
-**Stack:** React (Vite) client + Node/Express API server. The server exposes a small
-leaderboard API and serves the built client in production.
+Grid movement + ranged combat, cards you draw each round, and a three-role squad (assault / sniper / support). Four operations. Progress and the leaderboard stay on-device.
 
-```
-vanguard-protocol/
-├── client/          React app (Vite) — the game itself
-│   └── src/
-│       ├── game/          pure game logic (grid, combat, cards, enemy AI)
-│       └── components/    UI components
-├── server/          Express API (leaderboard) + static file server
-│   ├── index.js
-│   └── leaderboard.json   simple file-based storage for run times
-└── package.json     root scripts that run both together
-```
+Package: `com.vanguard.command` · minSdk 26 (Android 8) · targetSdk 35 · version 1.0
 
-## Setup
+Original game. Inspired by the *Mario + Rabbids* / *Midnight Suns* / *Girls' Frontline* loop — not a port, not affiliated with Nintendo, Marvel, or MICA.
 
-Requires Node 18+.
+## Play on Android
+
+Sideload **VanguardCommand-debug.apk** (Android 8+). No internet permission.
+
+## Play on PC
 
 ```bash
-npm run install:all
-```
-
-This installs the root (server) dependencies and the client dependencies in one go.
-
-## Run in development
-
-```bash
+cd client
+npm install
 npm run dev
 ```
 
-This starts the Express API on `http://localhost:3001` and the Vite dev server
-(with hot reload) on `http://localhost:5173`. The client proxies `/api/*` requests
-to the Express server automatically — just open `http://localhost:5173`.
+Open `http://localhost:5173`. The Express leaderboard server is optional; the APK and the built client use localStorage instead.
 
-## Run in production
+## Campaign
 
-```bash
-npm run build   # builds the React client into client/dist
-npm start       # starts Express on http://localhost:3001, serving the built client + API
-```
+| Op | Sector | Notes |
+|----|--------|--------|
+| OP-07 | Sector 7 | Scrap patrol + brute |
+| OP-12 | Foundry | Heat corridor, two brutes |
+| OP-19 | Ridge Line | Long-range marksmen |
+| OP-30 | Core Vault | Overlord boss |
 
-Set `PORT` to change the port Express listens on, e.g. `PORT=8080 npm start`.
+Clear one to unlock the next. Fastest clears log to the on-device command board.
 
 ## How to play
 
-- Click one of your squad members (cyan tokens) to select them.
-- Click a highlighted tile to move, then click a red-outlined hostile to fire on it.
-- Each round you draw 3 tactical cards and get 3 energy — click a card, then click
-  a valid target to play it (heal, shield, buff, extra activation, or an area attack).
-- Click **END ROUND** once your squad has acted, or use **HOLD** to skip a unit's turn.
-- Obstacles (hazard-striped tiles) block movement and reduce damage to units next to them.
-- Clear the sector to log your run — round count — to the command leaderboard.
+- Tap a cyan squad member to select them
+- Tap a highlighted tile to move, or a red-outlined hostile to fire
+- Each round you draw 3 tactical cards and get 3 energy
+- **HOLD** skips a unit. **END ROUND** starts the hostile phase
+- Obstacles block movement and cut damage to units next to them
 
-## Extending it
+## Project layout
 
-- `client/src/game/constants.js` — add units, tune stats, add new cards to `CARD_POOL`.
-- `client/src/game/engine.js` — pure functions for movement, combat, and card effects;
-  add a `case` to `applyCardEffect` for new card behavior.
-- `server/index.js` — swap the JSON-file leaderboard for a real database if you want
-  this to survive beyond a single machine, or add more endpoints (e.g. save/load a run).
+```
+client/                 React (Vite) game
+  src/game/             grid, combat, cards, AI
+  src/components/       HUD, briefing, overlay
+server/                 optional Express leaderboard (PC only)
+android/                WebView host
+  app/src/main/assets/www/   production Vite build
+```
+
+## Build the APK
+
+Requires JDK 17 and Android SDK 35. `android/local.properties` must set `sdk.dir=`.
+
+Gradle resolves Android libraries from **Google Maven** then **Maven Central** (`android/settings.gradle` → `dependencyResolutionManagement.repositories`). Do not add JCenter.
+
+```powershell
+cd client
+npm.cmd install
+npm.cmd run build
+# copy client/dist → android/app/src/main/assets/www
+cd ..\android
+.\gradlew.bat assembleDebug
+```
+
+Debug APK: `android/app/build/outputs/apk/debug/app-debug.apk`
+
+## License
+
+MIT. See [LICENSE](LICENSE) if present.
